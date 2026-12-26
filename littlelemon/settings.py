@@ -155,6 +155,10 @@ SPECTACULAR_SETTINGS = {
 
 # Hardened settings when DEBUG is off
 if not DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+
+    if SECRET_KEY.startswith('django-insecure'):
+        raise ImproperlyConfigured('Set a real SECRET_KEY in .env before running with DEBUG=False.')
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
