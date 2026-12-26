@@ -1,71 +1,148 @@
+from datetime import timedelta
+
 from django.contrib.auth.models import User
 from django.urls import reverse
 from django.utils import timezone
-from rest_framework.test import APITestCase
 from rest_framework import status
 from rest_framework.authtoken.models import Token
+from rest_framework.test import APITestCase
 
-from .models import MenuItem, Booking
+from .models import Booking, MenuItem
 
 
-class MenuItemModelTest(APITestCase):
+def future(days=1):
+    return (timezone.now() + timedelta(days=days)).isoformat()
+
+
+class AuthMixin:
+    def authenticate(self, username='tester'):
+        self.user = User.objects.create_user(username=username, password='StrongPass123')
+        self.token = Token.objects.create(user=self.user)
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + self.token.key)
+
+
+class ModelTests(APITestCase):
     def test_menuitem_str(self):
         item = MenuItem.objects.create(title='Greek Salad', price=12.50, inventory=10)
         self.assertEqual(str(item), 'Greek Salad - 12.50')
 
+    def test_booking_str(self):
+        booking = Booking.objects.create(name='Adrian', no_of_guests=2, booking_date=timezone.now())
+        self.assertIn('Adrian (2 guests)', str(booking))
 
-class MenuItemsAPITest(APITestCase):
+
+class HomePageTest(APITestCase):
+    def test_home_page_renders(self):
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertContains(response, 'Little Lemon')
+
+
+class MenuItemsAPITest(AuthMixin, APITestCase):
     def setUp(self):
-        self.user = User.objects.create_user(username='tester', password='StrongPass123')
-        self.token = Token.objects.create(user=self.user)
         MenuItem.objects.create(title='Bruschetta', price=8.00, inventory=20)
+        MenuItem.objects.create(title='Greek Salad', price=12.50, inventory=10)
+        MenuItem.objects.create(title='Lemon Dessert', price=6.00, inventory=15)
 
-    def test_get_menu_items_unauthenticated(self):
-        """Menu list should be readable without authentication."""
+    def test_list_is_public_and_paginated(self):
         response = self.client.get('/api/menu-items/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data['results']) if 'results' in response.data else len(response.data), 1)
+        self.assertEqual(response.data['count'], 3)
+        self.assertEqual(len(response.data['results']), 3)
 
-    def test_create_menu_item_requires_auth(self):
-        """Creating a menu item without a token should be rejected."""
-        response = self.client.post('/api/menu-items/', {
-            'title': 'Lemon Cake', 'price': 6.00, 'inventory': 5
-        })
+    def test_search_and_ordering(self):
+        response = self.client.get('/api/menu-items/?search=lemon')
+        self.assertEqual([i['title'] for i in response.data['results']], ['Lemon Dessert'])
+        response = self.client.get('/api/menu-items/?ordering=-price')
+        self.assertEqual(response.data['results'][0]['title'], 'Greek Salad')
+
+    def test_retrieve_single_item(self):
+        item = MenuItem.objects.get(title='Bruschetta')
+        response = self.client.get(f'/api/menu-items/{item.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['title'], 'Bruschetta')
+
+    def test_create_requires_auth(self):
+        response = self.client.post('/api/menu-items/', {'title': 'Lemon Cake', 'price': 6.00, 'inventory': 5})
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    def test_create_menu_item_authenticated(self):
-        self.client.credentials(HTTP_AUTHORIZATION='Token ' + self.token.key)
-        response = self.client.post('/api/menu-items/', {
-            'title': 'Lemon Cake', 'price': 6.00, 'inventory': 5
-        })
+    def test_create_authenticated(self):
+        self.authenticate()
+        response = self.client.post('/api/menu-items/', {'title': 'Lemon Cake', 'price': 6.00, 'inventory': 5})
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(MenuItem.objects.count(), 2)
+        self.assertEqual(MenuItem.objects.count(), 4)
+
+    def test_rejects_invalid_price_and_inventory(self):
+        self.authenticate()
+        response = self.client.post('/api/menu-items/', {'title': 'Free Food', 'price': 0, 'inventory': -1})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('price', response.data)
+        self.assertIn('inventory', response.data)
+
+    def test_update_and_delete(self):
+        self.authenticate()
+        item = MenuItem.objects.get(title='Bruschetta')
+        response = self.client.put(f'/api/menu-items/{item.id}/', {'title': 'Bruschetta', 'price': 9.00, 'inventory': 18})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        item.refresh_from_db()
+        self.assertEqual(float(item.price), 9.00)
+
+        response = self.client.delete(f'/api/menu-items/{item.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(MenuItem.objects.filter(id=item.id).exists())
 
 
-class BookingAPITest(APITestCase):
-    def setUp(self):
-        self.user = User.objects.create_user(username='tester2', password='StrongPass123')
-        self.token = Token.objects.create(user=self.user)
-        self.client.credentials(HTTP_AUTHORIZATION='Token ' + self.token.key)
+class BookingAPITest(AuthMixin, APITestCase):
+    def test_bookings_are_private(self):
+        Booking.objects.create(name='Adrian', no_of_guests=2, booking_date=timezone.now())
+        response = self.client.get('/api/bookings/')
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_create_booking(self):
-        response = self.client.post('/api/bookings/', {
-            'name': 'Mario',
-            'no_of_guests': 4,
-            'booking_date': timezone.now().isoformat(),
-        })
+        self.authenticate()
+        response = self.client.post('/api/bookings/', {'name': 'Mario', 'no_of_guests': 4, 'booking_date': future()})
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Booking.objects.count(), 1)
 
     def test_list_bookings(self):
+        self.authenticate()
         Booking.objects.create(name='Adrian', no_of_guests=2, booking_date=timezone.now())
         response = self.client.get('/api/bookings/')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['count'], 1)
+
+    def test_rejects_past_date(self):
+        self.authenticate()
+        past = (timezone.now() - timedelta(days=1)).isoformat()
+        response = self.client.post('/api/bookings/', {'name': 'Mario', 'no_of_guests': 2, 'booking_date': past})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('booking_date', response.data)
+
+    def test_rejects_invalid_guest_count(self):
+        self.authenticate()
+        for guests in (0, Booking.MAX_GUESTS + 1):
+            response = self.client.post('/api/bookings/', {'name': 'Mario', 'no_of_guests': guests, 'booking_date': future()})
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, guests)
+
+    def test_rejects_blank_name(self):
+        self.authenticate()
+        response = self.client.post('/api/bookings/', {'name': '   ', 'no_of_guests': 2, 'booking_date': future()})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_update_and_delete_booking(self):
+        self.authenticate()
+        booking = Booking.objects.create(name='Mario', no_of_guests=2, booking_date=timezone.now() + timedelta(days=2))
+        response = self.client.patch(f'/api/bookings/{booking.id}/', {'no_of_guests': 6})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        booking.refresh_from_db()
+        self.assertEqual(booking.no_of_guests, 6)
+
+        response = self.client.delete(f'/api/bookings/{booking.id}/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
 
-class RegistrationAPITest(APITestCase):
+class AuthAPITest(APITestCase):
     def test_user_registration(self):
-        """Djoser registration endpoint should create a new user."""
         response = self.client.post('/auth/users/', {
             'username': 'newuser',
             'password': 'StrongPass123',
@@ -74,11 +151,32 @@ class RegistrationAPITest(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertTrue(User.objects.filter(username='newuser').exists())
 
-    def test_token_login(self):
-        User.objects.create_user(username='loginuser', password='StrongPass123')
-        response = self.client.post('/auth/token/login/', {
-            'username': 'loginuser',
+    def test_registration_rejects_mismatched_passwords(self):
+        response = self.client.post('/auth/users/', {
+            'username': 'newuser',
             'password': 'StrongPass123',
+            're_password': 'Different123',
         })
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_token_login_and_logout(self):
+        User.objects.create_user(username='loginuser', password='StrongPass123')
+        response = self.client.post('/auth/token/login/', {'username': 'loginuser', 'password': 'StrongPass123'})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('auth_token', response.data)
+        token = response.data['auth_token']
+
+        self.client.credentials(HTTP_AUTHORIZATION='Token ' + token)
+        response = self.client.post('/auth/token/logout/')
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(Token.objects.filter(key=token).exists())
+
+    def test_wrong_password_is_rejected(self):
+        User.objects.create_user(username='loginuser', password='StrongPass123')
+        response = self.client.post('/auth/token/login/', {'username': 'loginuser', 'password': 'wrong'})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class DocsTest(APITestCase):
+    def test_openapi_schema_and_swagger(self):
+        self.assertEqual(self.client.get(reverse('schema')).status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get(reverse('swagger-ui')).status_code, status.HTTP_200_OK)
