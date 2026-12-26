@@ -1,10 +1,9 @@
 from django.shortcuts import render
-from rest_framework import generics, viewsets, status
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
-from rest_framework.response import Response
+from rest_framework import generics, viewsets
+from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 
-from .models import MenuItem, Booking
-from .serializers import MenuItemSerializer, BookingSerializer
+from .models import Booking, MenuItem
+from .serializers import BookingSerializer, MenuItemSerializer
 
 
 def home(request):
@@ -13,9 +12,15 @@ def home(request):
 
 
 class MenuItemsView(generics.ListCreateAPIView):
+    """List menu items (public) or add a new one (token required).
+
+    Supports `?search=`, `?ordering=price` / `-price`, and `?title=` / `?price=` filters.
+    """
+
     queryset = MenuItem.objects.all()
     serializer_class = MenuItemSerializer
     permission_classes = [IsAuthenticatedOrReadOnly]
+    filterset_fields = ['title', 'price']
     ordering_fields = ['price', 'inventory']
     search_fields = ['title']
 
@@ -27,16 +32,14 @@ class SingleMenuItemView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class BookingViewSet(viewsets.ModelViewSet):
+    """List, create, retrieve, update and delete table bookings.
+
+    Bookings contain customer names, so every action requires a token.
     """
-    Provides list, create, retrieve, update, and delete for table bookings.
-    Exposed at /api/bookings/ and /api/bookings/<id>/ via the router.
-    """
+
     queryset = Booking.objects.all()
     serializer_class = BookingSerializer
-    permission_classes = [IsAuthenticatedOrReadOnly]
-
-    def create(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+    permission_classes = [IsAuthenticated]
+    filterset_fields = ['booking_date']
+    ordering_fields = ['booking_date', 'no_of_guests']
+    search_fields = ['name']
