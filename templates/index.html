@@ -8,8 +8,11 @@
         header { background: #495e57; color: #f4ce14; padding: 20px; text-align: center; }
         main { max-width: 700px; margin: 40px auto; padding: 0 20px; text-align: center; }
         h1 { margin: 0; }
+        header p { color: #e8e2d0; }
         p { color: #333; line-height: 1.6; }
-        .badge { display: inline-block; background: #f4ce14; color: #333; padding: 8px 16px; border-radius: 6px; margin-top: 20px; }
+        .links { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
+        .badge { text-decoration: none; font-weight: bold; display: inline-block; background: #f4ce14; color: #333; padding: 8px 16px; border-radius: 6px; }
+        .badge:hover { background: #e0bb0d; }
     </style>
 </head>
 <body>
@@ -20,7 +23,11 @@
     <main>
         <p>Welcome to Little Lemon! This page is served by Django as static HTML content.</p>
         <p>Explore our API to book a table or browse the menu.</p>
-        <div class="badge">API available at /api/</div>
+        <div class="links">
+            <a class="badge" href="/api/docs/">📖 API Docs (Swagger)</a>
+            <a class="badge" href="/api/menu-items/">🍽️ Menu Items</a>
+            <a class="badge" href="/admin/">⚙️ Admin</a>
+        </div>
     </main>
 </body>
 </html>
