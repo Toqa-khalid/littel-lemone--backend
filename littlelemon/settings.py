@@ -5,14 +5,20 @@ Django settings for the Little Lemon capstone project.
 from pathlib import Path
 
 from decouple import Csv, config
+from django.core.management.utils import get_random_secret_key
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = config('SECRET_KEY', default='django-insecure-dev-only-key')
+# Read from the environment. In development a random key is generated on
+# each start, so no key is ever stored in the repository.
+SECRET_KEY = config('SECRET_KEY', default='')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = config('DEBUG', default=True, cast=bool)
+
+if DEBUG and not SECRET_KEY:
+    SECRET_KEY = get_random_secret_key()
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 
@@ -25,7 +31,6 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-
     # Third-party apps
     'rest_framework',
     'rest_framework.authtoken',
@@ -33,7 +38,6 @@ INSTALLED_APPS = [
     'django_filters',
     'drf_spectacular',
     'drf_spectacular_sidecar',
-
     # Local apps
     'restaurant',
 ]
@@ -157,8 +161,8 @@ SPECTACULAR_SETTINGS = {
 if not DEBUG:
     from django.core.exceptions import ImproperlyConfigured
 
-    if SECRET_KEY.startswith('django-insecure'):
-        raise ImproperlyConfigured('Set a real SECRET_KEY in .env before running with DEBUG=False.')
+    if not SECRET_KEY:
+        raise ImproperlyConfigured('Set SECRET_KEY in .env before running with DEBUG=False.')
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
