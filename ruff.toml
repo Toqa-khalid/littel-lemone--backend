@@ -1,0 +1,9 @@
+line-length = 120
+extend-exclude = ["restaurant/migrations"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ"]
+ignore = ["E501"]  # line length is handled by the formatter
+
+[format]
+quote-style = "single"
