@@ -1,5 +1,6 @@
 from django.contrib import admin
-from .models import MenuItem, Booking
+
+from .models import Booking, MenuItem
 
 
 @admin.register(MenuItem)
@@ -10,5 +11,6 @@ class MenuItemAdmin(admin.ModelAdmin):
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name', 'no_of_guests', 'booking_date')
+    list_display = ('id', 'name', 'user', 'no_of_guests', 'booking_date')
+    list_filter = ('booking_date',)
     search_fields = ('name',)

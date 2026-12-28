@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
@@ -23,7 +24,15 @@ class MenuItem(models.Model):
 
 class Booking(models.Model):
     MAX_GUESTS = 10
+    SLOT_CAPACITY = 30  # total guests the restaurant can seat at one time
 
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='bookings',
+        null=True,
+        blank=True,
+    )
     name = models.CharField(max_length=255)
     no_of_guests = models.SmallIntegerField(
         default=1,
